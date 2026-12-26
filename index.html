@@ -574,7 +574,7 @@
 
           analyser = audioCtx.createAnalyser();
           analyser.fftSize = 256;
-          analyser.smoothingTimeConstant = 0.82;
+          analyser.smoothingTimeConstant = 0.68;
           freqData = new Uint8Array(analyser.frequencyBinCount);
 
           gainNode = audioCtx.createGain();
@@ -1086,9 +1086,9 @@
           ctx.lineWidth = state.thickness;
 
           for (let i = 0; i < barCount; i++) {
-            // 對稱映射頻率讓圓環視覺更平衡
+            // 對稱映射頻率，聚焦在音樂主要能量與旋律頻段，讓整圈都跟著動
             const halfIdx = i < barCount / 2 ? i : barCount - 1 - i;
-            const binIndex = Math.floor((halfIdx / (barCount / 2)) * 68);
+            const binIndex = Math.floor(1 + (halfIdx / (barCount / 2)) * 36);
             const rawVal = isAudioActive
               ? freqData[binIndex] / 255
               : (0.08 + 0.07 * Math.sin(timeSec * 3 + i * 0.25));
@@ -1116,7 +1116,7 @@
           const points = [];
           for (let i = 0; i < barCount; i++) {
             const halfIdx = i < barCount / 2 ? i : barCount - 1 - i;
-            const binIndex = Math.floor((halfIdx / (barCount / 2)) * 64);
+            const binIndex = Math.floor(1 + (halfIdx / (barCount / 2)) * 34);
             const rawVal = isAudioActive
               ? freqData[binIndex] / 255
               : (0.08 + 0.06 * Math.sin(timeSec * 2.8 + i * 0.3));
