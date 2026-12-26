@@ -1,0 +1,1348 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>圓形音樂音波影片產生器</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans TC"', 'sans-serif'],
+          },
+          colors: {
+            editor: {
+              bg: '#0c0c0f',
+              panel: '#141418',
+              card: '#1c1c22',
+              border: '#2a2a33',
+              accent: '#00e5ff',
+              purple: '#a855f7'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+    body {
+      background-color: #0c0c0f;
+      color: #f3f4f6;
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      overflow-x: hidden;
+    }
+
+    /* 自訂捲軸樣式 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #141418;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2f2f3a;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #454556;
+    }
+
+    /* 自訂滑桿樣式 */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: #2a2a33;
+      height: 6px;
+      border-radius: 9999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #00e5ff;
+      cursor: pointer;
+      box-shadow: 0 0 8px rgba(0, 229, 255, 0.6);
+      transition: transform 0.15s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+
+    /* 錄製紅點閃爍動畫 */
+    @keyframes pulseRec {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.85); }
+    }
+    .rec-dot {
+      animation: pulseRec 1.1s infinite ease-in-out;
+    }
+
+    /* 棋盤格背景（用於提示畫布邊界） */
+    .canvas-stage {
+      background-image: radial-gradient(circle at 50% 50%, #181820 0%, #0a0a0d 100%);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-editor-bg text-gray-100 select-none">
+
+  <!-- 頂部工具列 -->
+  <header class="h-14 px-4 sm:px-6 border-b border-editor-border bg-editor-panel flex items-center justify-between shrink-0 z-20">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-400 to-purple-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+        <!-- 音波圓圈圖示 -->
+        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="7" stroke-dasharray="3 2"></circle>
+          <path stroke-linecap="round" d="M12 8v8M9 10v4M15 10v4"></path>
+        </svg>
+      </div>
+      <div>
+        <h1 class="text-sm sm:text-base font-bold tracking-wide text-white leading-tight">圓形音樂音波影片產生器</h1>
+        <p class="text-[11px] text-gray-400 hidden sm:block">16:9 高畫質即時頻譜視覺化 • 支援直接錄製匯出</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2 sm:gap-3">
+      <!-- 錄製狀態指示燈 -->
+      <div id="headerRecBadge" class="hidden items-center gap-2 px-3 py-1 rounded-full bg-red-500/15 border border-red-500/40 text-red-400 text-xs font-medium">
+        <span class="w-2.5 h-2.5 rounded-full bg-red-500 rec-dot"></span>
+        <span>錄製中</span>
+        <span id="recTimerText" class="font-mono font-semibold">00:00</span>
+      </div>
+
+      <!-- 測試節奏按鈕 -->
+      <button id="demoBtn" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-editor-card hover:bg-gray-700 border border-editor-border text-cyan-300 flex items-center gap-1.5 transition cursor-pointer">
+        <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+        <span id="demoBtnText">測試節奏 (Demo)</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 主要工作區 -->
+  <main class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+
+    <!-- 左側：預覽畫布與播放控制列 -->
+    <section class="flex-1 flex flex-col min-w-0 bg-editor-bg">
+      <!-- 16:9 畫布容器 -->
+      <div class="flex-1 canvas-stage p-3 sm:p-6 flex items-center justify-center overflow-hidden relative">
+        <div id="canvasWrapper" class="w-full max-w-5xl aspect-video relative rounded-xl overflow-hidden shadow-2xl shadow-black/80 ring-1 ring-white/10 bg-black">
+          <canvas id="visualizerCanvas" width="1280" height="720" class="w-full h-full block cursor-grab active:cursor-grabbing"></canvas>
+          <!-- 拖曳提示標籤 -->
+          <div id="dragHint" class="pointer-events-none absolute top-3 left-3 px-2.5 py-1 rounded-md bg-black/55 backdrop-blur-sm text-[11px] text-gray-300 border border-white/10">
+            提示：可直接拖曳畫面移動圓圈位置
+          </div>
+          <!-- 解析度標示 -->
+          <div class="pointer-events-none absolute top-3 right-3 px-2 py-0.5 rounded bg-black/55 backdrop-blur-sm text-[10px] font-mono text-gray-400 border border-white/10">
+            1280 × 720 • 16:9
+          </div>
+        </div>
+      </div>
+
+      <!-- 下方播放器控制列 -->
+      <div class="px-4 sm:px-6 py-3.5 bg-editor-panel border-t border-editor-border shrink-0">
+        <div class="max-w-5xl mx-auto flex flex-col gap-2.5">
+          <!-- 進度條 -->
+          <div class="flex items-center gap-3">
+            <span id="currentTimeText" class="text-xs font-mono text-gray-400 w-11 text-right">00:00</span>
+            <input id="seekSlider" type="range" min="0" max="100" value="0" step="0.1" class="flex-1 cursor-pointer" disabled />
+            <span id="durationText" class="text-xs font-mono text-gray-400 w-11">00:00</span>
+          </div>
+
+          <!-- 播放按鈕、檔名、音量 -->
+          <div class="flex items-center justify-between gap-3 flex-wrap">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <button id="playPauseBtn" class="w-10 h-10 rounded-full bg-cyan-400 hover:bg-cyan-300 text-black flex items-center justify-center transition shadow-lg shadow-cyan-500/25 cursor-pointer shrink-0" title="播放 / 暫停">
+                <svg id="playIcon" class="w-5 h-5 translate-x-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                <svg id="pauseIcon" class="w-5 h-5 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+              </button>
+              <div class="min-w-0">
+                <p id="audioFileName" class="text-xs sm:text-sm font-medium text-gray-200 truncate max-w-[180px] sm:max-w-xs">尚未上傳音樂（可先點右上角測試節奏）</p>
+                <p id="audioStatusSub" class="text-[11px] text-gray-400">待機中</p>
+              </div>
+            </div>
+
+            <!-- 音量控制 -->
+            <div class="flex items-center gap-2">
+              <svg class="w-4 h-4 text-gray-400" fill="currentColor" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg>
+              <input id="volumeSlider" type="range" min="0" max="1" step="0.01" value="0.85" class="w-24 sm:w-28 cursor-pointer" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右側：控制面板 -->
+    <aside class="w-full lg:w-[370px] xl:w-[390px] bg-editor-panel border-t lg:border-t-0 lg:border-l border-editor-border overflow-y-auto lg:h-[calc(100vh-3.5rem)] p-4 space-y-4 shrink-0">
+
+      <!-- 1. 素材上傳 -->
+      <div class="bg-editor-card rounded-xl p-4 border border-editor-border space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400">1. 素材上傳</h2>
+          <span class="text-[11px] text-gray-400">本機處理，不上傳伺服器</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <!-- 上傳背景圖 -->
+          <label class="flex flex-col items-center justify-center gap-1.5 p-3 rounded-lg border border-dashed border-gray-600 hover:border-cyan-400 hover:bg-cyan-400/5 transition cursor-pointer text-center">
+            <svg class="w-5 h-5 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+              <circle cx="8.5" cy="8.5" r="1.5"></circle>
+              <polyline points="21 15 16 10 5 21"></polyline>
+            </svg>
+            <span class="text-xs font-medium text-gray-200">上傳背景圖</span>
+            <span id="imgFileLabel" class="text-[10px] text-gray-400 truncate w-full">JPG / PNG / WebP</span>
+            <input id="imageInput" type="file" accept="image/*" class="hidden" />
+          </label>
+
+          <!-- 上傳音樂檔 -->
+          <label class="flex flex-col items-center justify-center gap-1.5 p-3 rounded-lg border border-dashed border-gray-600 hover:border-purple-400 hover:bg-purple-400/5 transition cursor-pointer text-center">
+            <svg class="w-5 h-5 text-purple-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path d="M9 18V5l12-2v13"></path>
+              <circle cx="6" cy="18" r="3"></circle>
+              <circle cx="18" cy="16" r="3"></circle>
+            </svg>
+            <span class="text-xs font-medium text-gray-200">上傳音樂檔</span>
+            <span id="audioFileLabel" class="text-[10px] text-gray-400 truncate w-full">MP3 / WAV / M4A</span>
+            <input id="audioInput" type="file" accept="audio/*" class="hidden" />
+          </label>
+        </div>
+
+        <!-- 純黑背景開關（CapCut 濾色模式專用） -->
+        <label class="flex items-center justify-between p-2.5 rounded-lg bg-black/35 border border-editor-border cursor-pointer">
+          <div>
+            <p class="text-xs font-medium text-gray-200">純黑背景模式（CapCut 濾色專用）</p>
+            <p class="text-[10px] text-gray-400">匯出純黑底音波，進 CapCut 選「濾色」即可去背</p>
+          </div>
+          <input id="pureBlackToggle" type="checkbox" class="w-4 h-4 accent-cyan-400 rounded cursor-pointer" />
+        </label>
+      </div>
+
+      <!-- 2. 音波樣式 -->
+      <div class="bg-editor-card rounded-xl p-4 border border-editor-border space-y-3.5">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400">2. 音波樣式與色彩</h2>
+
+        <!-- 3 種樣式切換 -->
+        <div class="grid grid-cols-3 gap-1.5 bg-black/40 p-1 rounded-lg border border-editor-border">
+          <button data-style="bars" class="style-btn py-2 px-1.5 rounded-md text-xs font-medium bg-cyan-400 text-black transition cursor-pointer">彩虹光條</button>
+          <button data-style="wave" class="style-btn py-2 px-1.5 rounded-md text-xs font-medium text-gray-300 hover:text-white transition cursor-pointer">流光波形環</button>
+          <button data-style="mirror" class="style-btn py-2 px-1.5 rounded-md text-xs font-medium text-gray-300 hover:text-white transition cursor-pointer">雙向光環</button>
+        </div>
+
+        <!-- 顏色預設方案 -->
+        <div>
+          <p class="text-xs text-gray-300 mb-2">配色方案</p>
+          <div class="grid grid-cols-5 gap-1.5">
+            <button data-preset="rainbow" class="preset-btn h-8 rounded-lg ring-2 ring-cyan-400 transition cursor-pointer" style="background: linear-gradient(135deg, #ff3cac, #784ba0, #2b86c5, #00f5a0);" title="彩虹漸層"></button>
+            <button data-preset="sunset" class="preset-btn h-8 rounded-lg ring-1 ring-white/15 hover:ring-white/50 transition cursor-pointer" style="background: linear-gradient(135deg, #ff512f, #f09819, #ffd200);" title="夕陽暖金"></button>
+            <button data-preset="cyberpunk" class="preset-btn h-8 rounded-lg ring-1 ring-white/15 hover:ring-white/50 transition cursor-pointer" style="background: linear-gradient(135deg, #00e5ff, #8b5cf6, #ec4899);" title="賽博紫藍"></button>
+            <button data-preset="aurora" class="preset-btn h-8 rounded-lg ring-1 ring-white/15 hover:ring-white/50 transition cursor-pointer" style="background: linear-gradient(135deg, #00f5a0, #00d9f5);" title="極光青綠"></button>
+            <button data-preset="white" class="preset-btn h-8 rounded-lg ring-1 ring-white/15 hover:ring-white/50 transition cursor-pointer" style="background: linear-gradient(135deg, #ffffff, #cbd5e1);" title="純白星光"></button>
+          </div>
+          <div class="flex justify-between text-[10px] text-gray-400 mt-1 px-0.5">
+            <span>彩虹</span><span>夕陽</span><span>賽博</span><span>極光</span><span>純白</span>
+          </div>
+        </div>
+
+        <!-- 自訂主色與副色 -->
+        <div class="flex items-center justify-between gap-3 pt-1">
+          <label class="flex items-center gap-2 text-xs text-gray-300 flex-1 bg-black/30 px-2.5 py-1.5 rounded-lg border border-editor-border cursor-pointer">
+            <input id="primaryColor" type="color" value="#00e5ff" class="w-5 h-5 rounded bg-transparent border-0 cursor-pointer" />
+            <span>自訂主色</span>
+          </label>
+          <label class="flex items-center gap-2 text-xs text-gray-300 flex-1 bg-black/30 px-2.5 py-1.5 rounded-lg border border-editor-border cursor-pointer">
+            <input id="secondaryColor" type="color" value="#a855f7" class="w-5 h-5 rounded bg-transparent border-0 cursor-pointer" />
+            <span>自訂副色</span>
+          </label>
+        </div>
+
+        <!-- 振幅 / 發光 / 粗細 -->
+        <div class="space-y-2.5 pt-1">
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-gray-300">跳動靈敏度（振幅）</span>
+              <span id="sensVal" class="font-mono text-cyan-300">1.2x</span>
+            </div>
+            <input id="sensitivitySlider" type="range" min="0.3" max="2.5" step="0.05" value="1.2" class="w-full" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-gray-300">發光強度 (Glow)</span>
+              <span id="glowVal" class="font-mono text-cyan-300">18</span>
+            </div>
+            <input id="glowSlider" type="range" min="0" max="40" step="1" value="18" class="w-full" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-gray-300">線條粗細</span>
+              <span id="thickVal" class="font-mono text-cyan-300">3.5px</span>
+            </div>
+            <input id="thicknessSlider" type="range" min="1" max="8" step="0.5" value="3.5" class="w-full" />
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. 位置與大小 -->
+      <div class="bg-editor-card rounded-xl p-4 border border-editor-border space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400">3. 位置與大小</h2>
+          <button id="centerBtn" class="px-2.5 py-1 rounded-md text-[11px] font-medium bg-black/40 hover:bg-gray-700 text-gray-200 border border-editor-border transition cursor-pointer">
+            一鍵置中
+          </button>
+        </div>
+
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-gray-300">圓圈半徑大小</span>
+            <span id="radiusVal" class="font-mono text-cyan-300">155px</span>
+          </div>
+          <input id="radiusSlider" type="range" min="50" max="300" step="1" value="155" class="w-full" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-gray-300">水平位置 X</span>
+              <span id="posXVal" class="font-mono text-cyan-300">50%</span>
+            </div>
+            <input id="posXSlider" type="range" min="5" max="95" step="0.5" value="50" class="w-full" />
+          </div>
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-gray-300">垂直位置 Y</span>
+              <span id="posYVal" class="font-mono text-cyan-300">50%</span>
+            </div>
+            <input id="posYSlider" type="range" min="5" max="95" step="0.5" value="50" class="w-full" />
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. 背景設定 -->
+      <div class="bg-editor-card rounded-xl p-4 border border-editor-border space-y-3">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400">4. 背景設定</h2>
+
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-gray-300">背景暗度遮罩（凸顯光圈）</span>
+            <span id="dimVal" class="font-mono text-cyan-300">25%</span>
+          </div>
+          <input id="bgDimSlider" type="range" min="0" max="85" step="1" value="25" class="w-full" />
+        </div>
+
+        <div class="flex items-center justify-between">
+          <span class="text-xs text-gray-300">背景縮放方式</span>
+          <div class="flex bg-black/40 p-0.5 rounded-lg border border-editor-border">
+            <button data-fit="cover" class="fit-btn px-3 py-1 rounded-md text-xs font-medium bg-cyan-400 text-black transition cursor-pointer">填滿畫面</button>
+            <button data-fit="contain" class="fit-btn px-3 py-1 rounded-md text-xs font-medium text-gray-300 hover:text-white transition cursor-pointer">完整符合</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5. 影片錄製與匯出 -->
+      <div class="bg-editor-card rounded-xl p-4 border border-editor-border space-y-3">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-cyan-400">5. 影片錄製與下載</h2>
+
+        <button id="recordBtn" class="w-full py-2.5 px-4 rounded-lg font-semibold text-sm bg-gradient-to-r from-red-500 to-pink-600 hover:from-red-400 hover:to-pink-500 text-white shadow-lg shadow-red-500/20 flex items-center justify-center gap-2 transition cursor-pointer">
+          <span id="recBtnDot" class="w-2.5 h-2.5 rounded-full bg-white"></span>
+          <span id="recordBtnText">開始錄製影片</span>
+        </button>
+
+        <button id="recordFullBtn" class="w-full py-2 px-4 rounded-lg font-medium text-xs bg-black/40 hover:bg-gray-700 border border-editor-border text-gray-200 flex items-center justify-center gap-1.5 transition cursor-pointer">
+          <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+          </svg>
+          <span>從頭錄製整首歌（播完自動停止下載）</span>
+        </button>
+
+        <p class="text-[11px] leading-relaxed text-gray-400 bg-black/30 p-2.5 rounded-lg border border-white/5">
+          匯出後可直接上傳社群，或拖進 <strong class="text-gray-200">CapCut</strong> 剪輯。若開啟「純黑背景模式」，在 CapCut 混合模式選「濾色」即可完美去背疊加。
+        </p>
+      </div>
+
+    </aside>
+  </main>
+
+  <!-- Toast 通知提示 -->
+  <div id="toastContainer" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none flex flex-col items-center gap-2"></div>
+
+  <!-- 隱藏的音訊元素 -->
+  <audio id="audioElement" crossorigin="anonymous"></audio>
+
+  <script>
+    /**
+     * 圓形音樂音波影片產生器
+     * 使用 Web Audio API + Canvas 2D + MediaRecorder API
+     */
+    (function () {
+      // ==========================================
+      // 1. DOM 元素參照
+      // ==========================================
+      const canvas = document.getElementById('visualizerCanvas');
+      const ctx = canvas.getContext('2d');
+      const audioEl = document.getElementById('audioElement');
+
+      // 播放與上傳控制
+      const imageInput = document.getElementById('imageInput');
+      const audioInput = document.getElementById('audioInput');
+      const imgFileLabel = document.getElementById('imgFileLabel');
+      const audioFileLabel = document.getElementById('audioFileLabel');
+      const audioFileName = document.getElementById('audioFileName');
+      const audioStatusSub = document.getElementById('audioStatusSub');
+      const playPauseBtn = document.getElementById('playPauseBtn');
+      const playIcon = document.getElementById('playIcon');
+      const pauseIcon = document.getElementById('pauseIcon');
+      const seekSlider = document.getElementById('seekSlider');
+      const currentTimeText = document.getElementById('currentTimeText');
+      const durationText = document.getElementById('durationText');
+      const volumeSlider = document.getElementById('volumeSlider');
+      const demoBtn = document.getElementById('demoBtn');
+      const demoBtnText = document.getElementById('demoBtnText');
+
+      // 樣式與參數控制
+      const pureBlackToggle = document.getElementById('pureBlackToggle');
+      const styleBtns = document.querySelectorAll('.style-btn');
+      const presetBtns = document.querySelectorAll('.preset-btn');
+      const fitBtns = document.querySelectorAll('.fit-btn');
+      const primaryColorInput = document.getElementById('primaryColor');
+      const secondaryColorInput = document.getElementById('secondaryColor');
+      const sensitivitySlider = document.getElementById('sensitivitySlider');
+      const glowSlider = document.getElementById('glowSlider');
+      const thicknessSlider = document.getElementById('thicknessSlider');
+      const radiusSlider = document.getElementById('radiusSlider');
+      const posXSlider = document.getElementById('posXSlider');
+      const posYSlider = document.getElementById('posYSlider');
+      const bgDimSlider = document.getElementById('bgDimSlider');
+      const centerBtn = document.getElementById('centerBtn');
+
+      // 數值顯示文字
+      const sensVal = document.getElementById('sensVal');
+      const glowVal = document.getElementById('glowVal');
+      const thickVal = document.getElementById('thickVal');
+      const radiusVal = document.getElementById('radiusVal');
+      const posXVal = document.getElementById('posXVal');
+      const posYVal = document.getElementById('posYVal');
+      const dimVal = document.getElementById('dimVal');
+
+      // 錄製控制
+      const recordBtn = document.getElementById('recordBtn');
+      const recordBtnText = document.getElementById('recordBtnText');
+      const recBtnDot = document.getElementById('recBtnDot');
+      const recordFullBtn = document.getElementById('recordFullBtn');
+      const headerRecBadge = document.getElementById('headerRecBadge');
+      const recTimerText = document.getElementById('recTimerText');
+      const toastContainer = document.getElementById('toastContainer');
+
+      // ==========================================
+      // 2. 應用程式狀態
+      // ==========================================
+      const state = {
+        style: 'bars',          // 'bars' | 'wave' | 'mirror'
+        colorPreset: 'rainbow', // 'rainbow' | 'sunset' | 'cyberpunk' | 'aurora' | 'white' | 'custom'
+        primaryColor: '#00e5ff',
+        secondaryColor: '#a855f7',
+        sensitivity: 1.2,
+        glow: 18,
+        thickness: 3.5,
+        radius: 155,
+        posX: 0.5,              // 0 ~ 1
+        posY: 0.5,              // 0 ~ 1
+        bgDim: 0.25,            // 0 ~ 0.85
+        bgFit: 'cover',         // 'cover' | 'contain'
+        pureBlack: false,
+
+        bgImage: null,
+        bgImageUrl: null,
+        audioUrl: null,
+        hasAudioFile: false,
+        isDemoPlaying: false,
+
+        isDragging: false,
+        isRecording: false,
+        recordFullSongMode: false
+      };
+
+      // ==========================================
+      // 3. Web Audio API 引擎
+      // ==========================================
+      let audioCtx = null;
+      let analyser = null;
+      let gainNode = null;
+      let mediaElementSource = null;
+      let mediaStreamDest = null;
+      let freqData = null;
+
+      // Demo 合成器計時器
+      let demoInterval = null;
+      let demoStep = 0;
+
+      // 追蹤目前進行中的音訊播放 Promise 與操作世代，避免競態條件與 AbortError
+      let playPromise = null;
+      let playbackGeneration = 0;
+
+      // 錄製相關狀態
+      let mediaRecorder = null;
+      let recordedChunks = [];
+      let recTimerInterval = null;
+      let recStartTime = 0;
+
+      /**
+       * 安全播放音訊，完整處理非同步 Promise、世代檢查與 AbortError
+       */
+      function safePlayAudio(statusText = '播放中', silentError = false) {
+        initAudioContext();
+        const gen = ++playbackGeneration;
+        const promise = audioEl.play();
+        playPromise = promise;
+
+        if (promise !== undefined) {
+          promise.then(() => {
+            if (playPromise === promise) {
+              playPromise = null;
+            }
+            // 若期間已有較新的播放或暫停操作，忽略過期結果
+            if (gen !== playbackGeneration) {
+              return;
+            }
+            updatePlayPauseUI(true);
+            audioStatusSub.textContent = statusText;
+          }).catch((err) => {
+            if (playPromise === promise) {
+              playPromise = null;
+            }
+            // 過期的播放失敗不應覆蓋目前 UI 或顯示錯誤
+            if (gen !== playbackGeneration) {
+              return;
+            }
+            // 忽略快速切換播放/暫停或重載音檔所造成的 AbortError
+            if (err && err.name === 'AbortError') {
+              return;
+            }
+            updatePlayPauseUI(false);
+            if (!silentError) {
+              showToast('無法播放音訊', 'error');
+            }
+          });
+        }
+      }
+
+      /**
+       * 安全暫停音訊，透過世代檢查保護延遲暫停，避免誤停後續的新播放
+       */
+      function safePauseAudio(statusText = '已暫停') {
+        const gen = ++playbackGeneration;
+        if (playPromise) {
+          const pending = playPromise;
+          playPromise = null;
+          pending.then(() => {
+            if (gen !== playbackGeneration) {
+              return;
+            }
+            audioEl.pause();
+          }).catch(() => {});
+        } else {
+          audioEl.pause();
+        }
+        updatePlayPauseUI(false);
+        if (statusText !== null) {
+          audioStatusSub.textContent = statusText;
+        }
+      }
+
+      /**
+       * 初始化或喚醒 AudioContext
+       */
+      function initAudioContext() {
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          audioCtx = new AudioContextClass();
+
+          analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 256;
+          analyser.smoothingTimeConstant = 0.82;
+          freqData = new Uint8Array(analyser.frequencyBinCount);
+
+          gainNode = audioCtx.createGain();
+          gainNode.gain.value = parseFloat(volumeSlider.value);
+
+          mediaStreamDest = audioCtx.createMediaStreamDestination();
+
+          // 音訊路由：來源 -> gainNode -> analyser -> 喇叭 & 錄製流
+          gainNode.connect(analyser);
+          analyser.connect(audioCtx.destination);
+          analyser.connect(mediaStreamDest);
+
+          try {
+            mediaElementSource = audioCtx.createMediaElementSource(audioEl);
+            mediaElementSource.connect(gainNode);
+          } catch (err) {
+            console.warn('MediaElementSource 已建立或無法連接:', err);
+          }
+        }
+
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+      }
+
+      // ==========================================
+      // 4. 內建 Demo 節奏合成器（免上傳即可體驗）
+      // ==========================================
+      function triggerDemoBeat() {
+        if (!audioCtx || !gainNode) return;
+        const now = audioCtx.currentTime;
+
+        // 1. 重低音 Kick（每拍）
+        if (demoStep % 2 === 0) {
+          const kickOsc = audioCtx.createOscillator();
+          const kickGain = audioCtx.createGain();
+          kickOsc.type = 'sine';
+          kickOsc.frequency.setValueAtTime(145, now);
+          kickOsc.frequency.exponentialRampToValueAtTime(42, now + 0.14);
+
+          kickGain.gain.setValueAtTime(0.75, now);
+          kickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+          kickOsc.connect(kickGain);
+          kickGain.connect(gainNode);
+          kickOsc.start(now);
+          kickOsc.stop(now + 0.25);
+        }
+
+        // 2. 旋律合成器和弦
+        const scale = [261.63, 329.63, 392.0, 493.88, 523.25, 392.0, 329.63, 293.66];
+        const noteFreq = scale[demoStep % scale.length];
+        const synthOsc = audioCtx.createOscillator();
+        const synthGain = audioCtx.createGain();
+        synthOsc.type = 'triangle';
+        synthOsc.frequency.setValueAtTime(noteFreq, now);
+
+        synthGain.gain.setValueAtTime(0.18, now);
+        synthGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+        synthOsc.connect(synthGain);
+        synthGain.connect(gainNode);
+        synthOsc.start(now);
+        synthOsc.stop(now + 0.23);
+
+        // 3. 高頻節拍 Hi-hat
+        if (demoStep % 2 === 1) {
+          const hatOsc = audioCtx.createOscillator();
+          const hatGain = audioCtx.createGain();
+          hatOsc.type = 'square';
+          hatOsc.frequency.setValueAtTime(980 + (demoStep % 3) * 180, now);
+
+          hatGain.gain.setValueAtTime(0.07, now);
+          hatGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+
+          hatOsc.connect(hatGain);
+          hatGain.connect(gainNode);
+          hatOsc.start(now);
+          hatOsc.stop(now + 0.07);
+        }
+
+        demoStep++;
+      }
+
+      function stopDemo() {
+        if (!state.isDemoPlaying) return;
+        state.isDemoPlaying = false;
+        clearInterval(demoInterval);
+        demoInterval = null;
+        demoBtnText.textContent = '測試節奏 (Demo)';
+        demoBtn.classList.remove('bg-cyan-500/20', 'border-cyan-400', 'text-cyan-200');
+        if (!state.hasAudioFile) {
+          updatePlayPauseUI(false);
+          audioStatusSub.textContent = '待機中';
+        }
+      }
+
+      function toggleDemo() {
+        initAudioContext();
+        if (state.isDemoPlaying) {
+          stopDemo();
+        } else {
+          // 若正在播放使用者音樂，先安全暫停
+          if (!audioEl.paused || playPromise) {
+            safePauseAudio(null);
+          }
+          state.isDemoPlaying = true;
+          demoStep = 0;
+          triggerDemoBeat();
+          demoInterval = setInterval(triggerDemoBeat, 260);
+          demoBtnText.textContent = '停止測試節奏';
+          demoBtn.classList.add('bg-cyan-500/20', 'border-cyan-400', 'text-cyan-200');
+          updatePlayPauseUI(true);
+          audioStatusSub.textContent = '正在播放內建節奏 Demo';
+        }
+      }
+
+      // ==========================================
+      // 5. 素材上傳處理
+      // ==========================================
+      imageInput.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        try {
+          if (state.bgImageUrl) URL.revokeObjectURL(state.bgImageUrl);
+          const url = URL.createObjectURL(file);
+          const img = new Image();
+          img.onload = () => {
+            state.bgImage = img;
+            state.bgImageUrl = url;
+            imgFileLabel.textContent = file.name;
+            if (state.pureBlack) {
+              state.pureBlack = false;
+              pureBlackToggle.checked = false;
+            }
+            showToast('背景圖片已套用');
+          };
+          img.onerror = () => {
+            showToast('圖片載入失敗，請確認格式', 'error');
+          };
+          img.src = url;
+        } catch (err) {
+          console.error(err);
+          showToast('讀取圖片時發生錯誤', 'error');
+        }
+      });
+
+      audioInput.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        try {
+          stopDemo();
+          if (state.audioUrl) URL.revokeObjectURL(state.audioUrl);
+          const url = URL.createObjectURL(file);
+          state.audioUrl = url;
+          state.hasAudioFile = true;
+
+          audioEl.src = url;
+          audioEl.load();
+
+          audioFileLabel.textContent = file.name;
+          audioFileName.textContent = file.name;
+          seekSlider.disabled = false;
+          seekSlider.value = 0;
+
+          safePlayAudio('播放中', true);
+
+          showToast('音樂檔已載入');
+        } catch (err) {
+          console.error(err);
+          showToast('讀取音樂檔時發生錯誤', 'error');
+        }
+      });
+
+      // ==========================================
+      // 6. 播放器控制事件
+      // ==========================================
+      function formatTime(sec) {
+        if (!isFinite(sec) || sec < 0) return '00:00';
+        const m = Math.floor(sec / 60);
+        const s = Math.floor(sec % 60);
+        return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      }
+
+      function updatePlayPauseUI(isPlaying) {
+        if (isPlaying) {
+          playIcon.classList.add('hidden');
+          pauseIcon.classList.remove('hidden');
+        } else {
+          playIcon.classList.remove('hidden');
+          pauseIcon.classList.add('hidden');
+        }
+      }
+
+      playPauseBtn.addEventListener('click', () => {
+        if (!state.hasAudioFile) {
+          toggleDemo();
+          return;
+        }
+        if (audioEl.paused && !playPromise) {
+          stopDemo();
+          safePlayAudio('播放中');
+        } else {
+          safePauseAudio('已暫停');
+        }
+      });
+
+      demoBtn.addEventListener('click', toggleDemo);
+
+      audioEl.addEventListener('loadedmetadata', () => {
+        durationText.textContent = formatTime(audioEl.duration);
+        seekSlider.max = audioEl.duration || 100;
+      });
+
+      audioEl.addEventListener('timeupdate', () => {
+        if (!audioEl.duration) return;
+        currentTimeText.textContent = formatTime(audioEl.currentTime);
+        seekSlider.value = audioEl.currentTime;
+      });
+
+      audioEl.addEventListener('ended', () => {
+        updatePlayPauseUI(false);
+        audioStatusSub.textContent = '播放完畢';
+        if (state.isRecording && state.recordFullSongMode) {
+          stopRecording();
+          showToast('整首歌錄製完成，正在下載影片！');
+        }
+      });
+
+      seekSlider.addEventListener('input', () => {
+        if (state.hasAudioFile && audioEl.duration) {
+          audioEl.currentTime = parseFloat(seekSlider.value);
+          currentTimeText.textContent = formatTime(audioEl.currentTime);
+        }
+      });
+
+      volumeSlider.addEventListener('input', () => {
+        const vol = parseFloat(volumeSlider.value);
+        if (gainNode) {
+          gainNode.gain.value = vol;
+        } else {
+          audioEl.volume = vol;
+        }
+      });
+
+      // ==========================================
+      // 7. 樣式與參數控制面板事件
+      // ==========================================
+      pureBlackToggle.addEventListener('change', () => {
+        state.pureBlack = pureBlackToggle.checked;
+      });
+
+      styleBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.style = btn.dataset.style;
+          styleBtns.forEach((b) => {
+            b.classList.remove('bg-cyan-400', 'text-black');
+            b.classList.add('text-gray-300');
+          });
+          btn.classList.add('bg-cyan-400', 'text-black');
+          btn.classList.remove('text-gray-300');
+        });
+      });
+
+      presetBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.colorPreset = btn.dataset.preset;
+          presetBtns.forEach((b) => {
+            b.classList.remove('ring-2', 'ring-cyan-400');
+            b.classList.add('ring-1', 'ring-white/15');
+          });
+          btn.classList.remove('ring-1', 'ring-white/15');
+          btn.classList.add('ring-2', 'ring-cyan-400');
+        });
+      });
+
+      function activateCustomColor() {
+        state.colorPreset = 'custom';
+        state.primaryColor = primaryColorInput.value;
+        state.secondaryColor = secondaryColorInput.value;
+        presetBtns.forEach((b) => {
+          b.classList.remove('ring-2', 'ring-cyan-400');
+          b.classList.add('ring-1', 'ring-white/15');
+        });
+      }
+
+      primaryColorInput.addEventListener('input', activateCustomColor);
+      secondaryColorInput.addEventListener('input', activateCustomColor);
+
+      sensitivitySlider.addEventListener('input', () => {
+        state.sensitivity = parseFloat(sensitivitySlider.value);
+        sensVal.textContent = `${state.sensitivity.toFixed(2)}x`;
+      });
+
+      glowSlider.addEventListener('input', () => {
+        state.glow = parseInt(glowSlider.value, 10);
+        glowVal.textContent = state.glow;
+      });
+
+      thicknessSlider.addEventListener('input', () => {
+        state.thickness = parseFloat(thicknessSlider.value);
+        thickVal.textContent = `${state.thickness}px`;
+      });
+
+      radiusSlider.addEventListener('input', () => {
+        state.radius = parseInt(radiusSlider.value, 10);
+        radiusVal.textContent = `${state.radius}px`;
+      });
+
+      posXSlider.addEventListener('input', () => {
+        state.posX = parseFloat(posXSlider.value) / 100;
+        posXVal.textContent = `${parseFloat(posXSlider.value).toFixed(0)}%`;
+      });
+
+      posYSlider.addEventListener('input', () => {
+        state.posY = parseFloat(posYSlider.value) / 100;
+        posYVal.textContent = `${parseFloat(posYSlider.value).toFixed(0)}%`;
+      });
+
+      centerBtn.addEventListener('click', () => {
+        state.posX = 0.5;
+        state.posY = 0.5;
+        posXSlider.value = 50;
+        posYSlider.value = 50;
+        posXVal.textContent = '50%';
+        posYVal.textContent = '50%';
+      });
+
+      bgDimSlider.addEventListener('input', () => {
+        const val = parseInt(bgDimSlider.value, 10);
+        state.bgDim = val / 100;
+        dimVal.textContent = `${val}%`;
+      });
+
+      fitBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.bgFit = btn.dataset.fit;
+          fitBtns.forEach((b) => {
+            b.classList.remove('bg-cyan-400', 'text-black');
+            b.classList.add('text-gray-300');
+          });
+          btn.classList.add('bg-cyan-400', 'text-black');
+          btn.classList.remove('text-gray-300');
+        });
+      });
+
+      // ==========================================
+      // 8. 畫布直接拖曳圓圈位置（支援滑鼠與觸控）
+      // ==========================================
+      function updatePosFromPointer(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        const nx = Math.min(0.95, Math.max(0.05, (clientX - rect.left) / rect.width));
+        const ny = Math.min(0.95, Math.max(0.05, (clientY - rect.top) / rect.height));
+        state.posX = nx;
+        state.posY = ny;
+        posXSlider.value = (nx * 100).toFixed(1);
+        posYSlider.value = (ny * 100).toFixed(1);
+        posXVal.textContent = `${Math.round(nx * 100)}%`;
+        posYVal.textContent = `${Math.round(ny * 100)}%`;
+      }
+
+      canvas.addEventListener('mousedown', (e) => {
+        state.isDragging = true;
+        updatePosFromPointer(e.clientX, e.clientY);
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!state.isDragging) return;
+        updatePosFromPointer(e.clientX, e.clientY);
+      });
+      window.addEventListener('mouseup', () => {
+        state.isDragging = false;
+      });
+
+      canvas.addEventListener('touchstart', (e) => {
+        if (e.touches.length > 0) {
+          state.isDragging = true;
+          updatePosFromPointer(e.touches[0].clientX, e.touches[0].clientY);
+        }
+      }, { passive: true });
+      canvas.addEventListener('touchmove', (e) => {
+        if (!state.isDragging || e.touches.length === 0) return;
+        updatePosFromPointer(e.touches[0].clientX, e.touches[0].clientY);
+      }, { passive: true });
+      window.addEventListener('touchend', () => {
+        state.isDragging = false;
+      });
+
+      // ==========================================
+      // 9. 核心 Canvas 繪製迴圈
+      // ==========================================
+      function getBarColor(ratio, timeSec) {
+        switch (state.colorPreset) {
+          case 'rainbow':
+            return `hsl(${(ratio * 360 + timeSec * 45) % 360}, 95%, 62%)`;
+          case 'sunset':
+            return `hsl(${12 + Math.sin(ratio * Math.PI * 2 + timeSec) * 28}, 98%, 60%)`;
+          case 'cyberpunk':
+            return `hsl(${185 + Math.sin(ratio * Math.PI * 2 + timeSec) * 115}, 95%, 62%)`;
+          case 'aurora':
+            return `hsl(${155 + Math.sin(ratio * Math.PI * 2 + timeSec) * 40}, 92%, 60%)`;
+          case 'white':
+            return '#ffffff';
+          case 'custom':
+          default:
+            return ratio < 0.5 ? state.primaryColor : state.secondaryColor;
+        }
+      }
+
+      function drawBackground(w, h) {
+        if (state.pureBlack) {
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(0, 0, w, h);
+          return;
+        }
+
+        if (state.bgImage) {
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(0, 0, w, h);
+
+          const img = state.bgImage;
+          const imgRatio = img.width / img.height;
+          const canvasRatio = w / h;
+          let drawW, drawH, offsetX, offsetY;
+
+          if (state.bgFit === 'cover') {
+            if (imgRatio > canvasRatio) {
+              drawH = h;
+              drawW = h * imgRatio;
+              offsetX = (w - drawW) / 2;
+              offsetY = 0;
+            } else {
+              drawW = w;
+              drawH = w / imgRatio;
+              offsetX = 0;
+              offsetY = (h - drawH) / 2;
+            }
+          } else {
+            if (imgRatio > canvasRatio) {
+              drawW = w;
+              drawH = w / imgRatio;
+              offsetX = 0;
+              offsetY = (h - drawH) / 2;
+            } else {
+              drawH = h;
+              drawW = h * imgRatio;
+              offsetX = (w - drawW) / 2;
+              offsetY = 0;
+            }
+          }
+
+          ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+
+          if (state.bgDim > 0) {
+            ctx.fillStyle = `rgba(0, 0, 0, ${state.bgDim})`;
+            ctx.fillRect(0, 0, w, h);
+          }
+        } else {
+          // 預設深邃夜空漸層背景
+          const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 40, w * 0.5, h * 0.5, w * 0.7);
+          grad.addColorStop(0, '#181828');
+          grad.addColorStop(1, '#07070c');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, w, h);
+        }
+      }
+
+      function renderFrame() {
+        requestAnimationFrame(renderFrame);
+
+        const w = canvas.width;
+        const h = canvas.height;
+        const timeSec = performance.now() * 0.001;
+
+        drawBackground(w, h);
+
+        // 取得頻譜數據
+        let isAudioActive = false;
+        if (analyser && freqData && (state.isDemoPlaying || (!audioEl.paused && !audioEl.ended))) {
+          analyser.getByteFrequencyData(freqData);
+          isAudioActive = true;
+        }
+
+        // 計算低音能量讓基準圓產生微幅脈衝
+        let bassSum = 0;
+        if (isAudioActive) {
+          for (let i = 0; i < 10; i++) bassSum += freqData[i];
+        }
+        const bassNorm = isAudioActive ? (bassSum / (10 * 255)) : (0.06 + Math.sin(timeSec * 2.2) * 0.03);
+        const cx = w * state.posX;
+        const cy = h * state.posY;
+        const baseRadius = state.radius + bassNorm * 22 * state.sensitivity;
+
+        ctx.save();
+        ctx.translate(cx, cy);
+
+        // 內層柔和光暈底環
+        ctx.beginPath();
+        ctx.arc(0, 0, baseRadius, 0, Math.PI * 2);
+        ctx.strokeStyle = state.colorPreset === 'white' ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.25)';
+        ctx.lineWidth = Math.max(1.5, state.thickness * 0.6);
+        ctx.shadowBlur = state.glow;
+        ctx.shadowColor = state.colorPreset === 'custom' ? state.primaryColor : getBarColor(0.25, timeSec);
+        ctx.stroke();
+
+        const barCount = 96;
+
+        if (state.style === 'bars' || state.style === 'mirror') {
+          ctx.lineCap = 'round';
+          ctx.lineWidth = state.thickness;
+
+          for (let i = 0; i < barCount; i++) {
+            // 對稱映射頻率讓圓環視覺更平衡
+            const halfIdx = i < barCount / 2 ? i : barCount - 1 - i;
+            const binIndex = Math.floor((halfIdx / (barCount / 2)) * 68);
+            const rawVal = isAudioActive
+              ? freqData[binIndex] / 255
+              : (0.08 + 0.07 * Math.sin(timeSec * 3 + i * 0.25));
+
+            const barLen = Math.max(3, rawVal * 115 * state.sensitivity);
+            const angle = (i / barCount) * Math.PI * 2 - Math.PI / 2;
+            const color = getBarColor(i / barCount, timeSec);
+
+            ctx.strokeStyle = color;
+            ctx.shadowBlur = state.glow;
+            ctx.shadowColor = color;
+
+            const innerR = state.style === 'mirror'
+              ? Math.max(12, baseRadius - barLen * 0.45)
+              : baseRadius + 2;
+            const outerR = baseRadius + barLen;
+
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(angle) * innerR, Math.sin(angle) * innerR);
+            ctx.lineTo(Math.cos(angle) * outerR, Math.sin(angle) * outerR);
+            ctx.stroke();
+          }
+        } else if (state.style === 'wave') {
+          // 流光波形環（平滑閉合曲線）
+          const points = [];
+          for (let i = 0; i < barCount; i++) {
+            const halfIdx = i < barCount / 2 ? i : barCount - 1 - i;
+            const binIndex = Math.floor((halfIdx / (barCount / 2)) * 64);
+            const rawVal = isAudioActive
+              ? freqData[binIndex] / 255
+              : (0.08 + 0.06 * Math.sin(timeSec * 2.8 + i * 0.3));
+
+            const r = baseRadius + rawVal * 95 * state.sensitivity;
+            const angle = (i / barCount) * Math.PI * 2 - Math.PI / 2;
+            points.push({ x: Math.cos(angle) * r, y: Math.sin(angle) * r });
+          }
+
+          const ringGrad = ctx.createLinearGradient(-baseRadius, -baseRadius, baseRadius, baseRadius);
+          if (state.colorPreset === 'custom') {
+            ringGrad.addColorStop(0, state.primaryColor);
+            ringGrad.addColorStop(1, state.secondaryColor);
+          } else {
+            ringGrad.addColorStop(0, getBarColor(0, timeSec));
+            ringGrad.addColorStop(0.5, getBarColor(0.35, timeSec));
+            ringGrad.addColorStop(1, getBarColor(0.7, timeSec));
+          }
+
+          ctx.beginPath();
+          for (let i = 0; i < points.length; i++) {
+            const p0 = points[i];
+            const p1 = points[(i + 1) % points.length];
+            const midX = (p0.x + p1.x) / 2;
+            const midY = (p0.y + p1.y) / 2;
+            if (i === 0) {
+              const prev = points[points.length - 1];
+              ctx.moveTo((prev.x + p0.x) / 2, (prev.y + p0.y) / 2);
+            }
+            ctx.quadraticCurveTo(p0.x, p0.y, midX, midY);
+          }
+          ctx.closePath();
+
+          ctx.strokeStyle = ringGrad;
+          ctx.lineWidth = state.thickness + 1;
+          ctx.shadowBlur = state.glow + 4;
+          ctx.shadowColor = state.colorPreset === 'custom' ? state.primaryColor : getBarColor(0.15, timeSec);
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      // ==========================================
+      // 10. 影片錄製與匯出 (MediaRecorder API)
+      // ==========================================
+      function getSupportedMimeType() {
+        const types = [
+          'video/webm;codecs=vp9,opus',
+          'video/webm;codecs=vp8,opus',
+          'video/webm'
+        ];
+        for (const t of types) {
+          if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(t)) {
+            return t;
+          }
+        }
+        return '';
+      }
+
+      function startRecording(fullSongMode = false) {
+        if (state.isRecording) return;
+
+        if (fullSongMode && !state.hasAudioFile) {
+          showToast('請先上傳音樂檔，再使用從頭錄製整首歌功能', 'error');
+          return;
+        }
+
+        if (fullSongMode && audioEl.readyState < 1) {
+          showToast('音樂資訊仍在載入中，請稍候再開始錄製', 'error');
+          return;
+        }
+
+        try {
+          initAudioContext();
+
+          // 若為從頭錄製整首歌，先在啟動錄製前完成歸零定位，避免 seek 拋錯留下已啟動的錄製器
+          if (fullSongMode) {
+            stopDemo();
+            audioEl.currentTime = 0;
+          }
+
+          const canvasStream = canvas.captureStream(30);
+          const combinedTracks = [...canvasStream.getVideoTracks()];
+
+          if (mediaStreamDest && mediaStreamDest.stream) {
+            mediaStreamDest.stream.getAudioTracks().forEach((track) => {
+              combinedTracks.push(track);
+            });
+          }
+
+          const combinedStream = new MediaStream(combinedTracks);
+          const mimeType = getSupportedMimeType();
+          const options = mimeType ? { mimeType, videoBitsPerSecond: 6000000 } : { videoBitsPerSecond: 6000000 };
+
+          recordedChunks = [];
+          mediaRecorder = new MediaRecorder(combinedStream, options);
+
+          mediaRecorder.ondataavailable = (event) => {
+            if (event.data && event.data.size > 0) {
+              recordedChunks.push(event.data);
+            }
+          };
+
+          mediaRecorder.onstop = () => {
+            const blob = new Blob(recordedChunks, { type: mimeType || 'video/webm' });
+            const downloadUrl = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+            a.href = downloadUrl;
+            a.download = `circular-visualizer-${timestamp}.webm`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(downloadUrl), 5000);
+          };
+
+          mediaRecorder.start(200);
+          state.isRecording = true;
+          state.recordFullSongMode = fullSongMode;
+
+          if (fullSongMode) {
+            safePlayAudio('從頭錄製整首歌中...');
+          }
+
+          // 更新錄製 UI
+          recStartTime = Date.now();
+          headerRecBadge.classList.remove('hidden');
+          headerRecBadge.classList.add('flex');
+          recTimerText.textContent = '00:00';
+          recTimerInterval = setInterval(() => {
+            const elapsed = Math.floor((Date.now() - recStartTime) / 1000);
+            recTimerText.textContent = formatTime(elapsed);
+          }, 500);
+
+          recordBtnText.textContent = '停止錄製並下載影片';
+          recBtnDot.classList.add('rec-dot');
+          recordFullBtn.disabled = true;
+          recordFullBtn.classList.add('opacity-50', 'cursor-not-allowed');
+
+          showToast(fullSongMode ? '已開始從頭錄製整首歌，播完將自動下載' : '開始錄製中，點擊按鈕即可停止並下載');
+        } catch (err) {
+          console.error('錄製啟動失敗:', err);
+          // 啟動失敗時確保停止錄製器並還原所有狀態與 UI
+          if (mediaRecorder) {
+            mediaRecorder.onstop = null;
+            if (mediaRecorder.state !== 'inactive') {
+              try {
+                mediaRecorder.stop();
+              } catch (_) {}
+            }
+            mediaRecorder = null;
+          }
+          clearInterval(recTimerInterval);
+          recTimerInterval = null;
+          state.isRecording = false;
+          state.recordFullSongMode = false;
+          headerRecBadge.classList.add('hidden');
+          headerRecBadge.classList.remove('flex');
+          recordBtnText.textContent = '開始錄製影片';
+          recBtnDot.classList.remove('rec-dot');
+          recordFullBtn.disabled = false;
+          recordFullBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+
+          showToast('瀏覽器不支援錄製或啟動失敗', 'error');
+        }
+      }
+
+      function stopRecording() {
+        if (!state.isRecording || !mediaRecorder) return;
+        state.isRecording = false;
+        state.recordFullSongMode = false;
+
+        clearInterval(recTimerInterval);
+        headerRecBadge.classList.add('hidden');
+        headerRecBadge.classList.remove('flex');
+
+        recordBtnText.textContent = '開始錄製影片';
+        recBtnDot.classList.remove('rec-dot');
+        recordFullBtn.disabled = false;
+        recordFullBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+
+        if (mediaRecorder.state !== 'inactive') {
+          mediaRecorder.stop();
+        }
+      }
+
+      recordBtn.addEventListener('click', () => {
+        if (state.isRecording) {
+          stopRecording();
+        } else {
+          startRecording(false);
+        }
+      });
+
+      recordFullBtn.addEventListener('click', () => {
+        startRecording(true);
+      });
+
+      // ==========================================
+      // 11. 自訂 Toast 訊息盒
+      // ==========================================
+      function showToast(message, type = 'info') {
+        const toast = document.createElement('div');
+        const colorClass = type === 'error'
+          ? 'bg-red-500/90 text-white border-red-400'
+          : 'bg-gray-900/95 text-cyan-300 border-cyan-500/40';
+        toast.className = `px-4 py-2 rounded-full text-xs sm:text-sm font-medium border shadow-xl backdrop-blur-md transition-all duration-300 opacity-0 translate-y-2 ${colorClass}`;
+        toast.textContent = message;
+        toastContainer.appendChild(toast);
+
+        requestAnimationFrame(() => {
+          toast.classList.remove('opacity-0', 'translate-y-2');
+        });
+
+        setTimeout(() => {
+          toast.classList.add('opacity-0', 'translate-y-2');
+          setTimeout(() => toast.remove(), 300);
+        }, 2800);
+      }
+
+      // 啟動主繪製迴圈
+      window.onload = function () {
+        renderFrame();
+      };
+    })();
+  </script>
+</body>
+</html>
